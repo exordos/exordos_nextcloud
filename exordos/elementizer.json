@@ -1,0 +1,456 @@
+{
+  "format": 1,
+  "element_name": "nextcloud",
+  "element_version": "35.0.3",
+  "plan": {
+    "element_description": "Self-hosted platform to store, sync and share files, contacts and calendars via web UI, WebDAV/CalDAV/CardDAV and OCS APIs.",
+    "source_path": ".",
+    "variables": {
+      "domain": {
+        "secret": false,
+        "default": null,
+        "description": "External domain users reach this instance on; when set it is added to trusted_domains at first boot. The realm's own address is published separately."
+      },
+      "NC_dbtype": {
+        "secret": false,
+        "default": "pgsql",
+        "description": "Database backend: pgsql, mysql or sqlite."
+      },
+      "NC_loglevel": {
+        "secret": false,
+        "default": "2",
+        "description": "Log level: 0 debug, 1 info, 2 warning, 3 error, 4 fatal."
+      },
+      "NC_ADMIN_USER": {
+        "secret": false,
+        "default": "admin",
+        "description": "Initial admin user name, used only by the first-boot occ maintenance:install."
+      },
+      "NC_datadirectory": {
+        "secret": false,
+        "default": "/var/lib/nextcloud/data",
+        "description": "Data directory: user files, versions, thumbnails, encryption keys and app data."
+      },
+      "NC_ADMIN_PASSWORD": {
+        "secret": true,
+        "default": null,
+        "description": "Password for the initial admin account, used only by the first-boot occ maintenance:install."
+      },
+      "NC_overwriteprotocol": {
+        "secret": false,
+        "default": "https",
+        "description": "Protocol the realm's load balancer terminates TLS with, so generated URLs are https."
+      },
+      "NEXTCLOUD_CONFIG_DIR": {
+        "secret": false,
+        "default": "/var/lib/nextcloud/config",
+        "description": "Directory holding config/config.php (read by lib/OC.php); kept on the data disk so it survives element updates."
+      },
+      "NC_backgroundjobs_mode": {
+        "secret": false,
+        "default": "cron",
+        "description": "Background jobs mode; cron matches the cron service running php -f cron.php."
+      }
+    },
+    "dependencies": [
+      {
+        "env": {
+          "NC_dbhost": "host",
+          "NC_dbname": "database",
+          "NC_dbuser": "user",
+          "NC_dbpassword": "password"
+        },
+        "need": "PostgreSQL database",
+        "note": "Nextcloud connects with pdo_pgsql (php-pgsql). Nextcloud has no dbport config key - the port is part of dbhost (Setup/AbstractDatabase.php) - so this mapping assumes the dbaas instance serves on the default 5432.",
+        "class": "database",
+        "disable": [],
+        "element": "dbaas",
+        "fallback": "",
+        "provides": "postgres",
+        "required": true,
+        "satisfied_by": "catalog"
+      },
+      {
+        "env": {},
+        "need": "Redis / Memcached distributed cache and locking",
+        "note": "Optional per minimal-run instruction; left unset Nextcloud uses no distributed cache (APCu local cache can be enabled via NC_memcache.local).",
+        "class": "cache",
+        "disable": [
+          {
+            "name": "NC_memcached_servers",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Outbound SMTP mail",
+        "note": "With mail_smtpmode unset Nextcloud defaults to PHP mail() (no external SMTP); share-by-email simply cannot send.",
+        "class": "email",
+        "disable": [
+          {
+            "name": "NC_mail_smtpmode",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "S3-compatible object storage (external/primary storage)",
+        "note": "Configured per-admin through the UI (files_external); nothing is configured by default, so no setting needs switching off.",
+        "class": "storage",
+        "disable": [],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "LDAP user backend",
+        "note": "user_ldap app ships disabled and is not enabled; local database auth is used.",
+        "class": "auth",
+        "disable": [],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Nextcloud lookup server (federated share lookup at https://lookup.nextcloud.com)",
+        "note": "lookup_server_connector skips all requests when lookup_server is the empty string (RetryJob.php:93, UpdateLookupServer.php:58); default in code is https://lookup.nextcloud.com, so it must be set to empty, not left unset.",
+        "class": "other",
+        "disable": [
+          {
+            "name": "NC_lookup_server",
+            "when": "run",
+            "value": ""
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Nextcloud app store catalog (apps.nextcloud.com)",
+        "note": "App Store browsing/installing talks to apps.nextcloud.com; read via getSystemValueBool (plain bool cast), so the string \"0\" disables it (Fetcher.php:70). Re-enable by unsetting NC_appstoreenabled.",
+        "class": "other",
+        "disable": [
+          {
+            "name": "NC_appstoreenabled",
+            "when": "run",
+            "value": "0"
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Update check (updates.nextcloud.com)",
+        "note": "The updatenotification app polls updater.server.url (updates.nextcloud.com); there is no env switch, so migrate_commands run 'occ app:disable updatenotification'.",
+        "class": "telemetry",
+        "disable": [],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      }
+    ],
+    "services": [
+      {
+        "name": "php-fpm",
+        "ports": [],
+        "command": "php-fpm -F -y /etc/exordos-php/php-fpm.conf",
+        "ui_port": null,
+        "workdir": "."
+      },
+      {
+        "name": "nginx",
+        "ports": [
+          8080
+        ],
+        "command": "nginx -c /etc/exordos-php/nginx.conf",
+        "ui_port": 8080,
+        "workdir": "."
+      },
+      {
+        "name": "cron",
+        "ports": [],
+        "command": "sh -c 'while true; do runuser -u www-data -- php -f cron.php; sleep 300; done'",
+        "ui_port": null,
+        "workdir": "."
+      }
+    ],
+    "setup": {
+      "guides": [
+        "php"
+      ],
+      "runtime": "php8.3",
+      "state_dirs": [
+        {
+          "path": "/var/lib/nextcloud",
+          "what": "parent of the config and data directories, kept on the data disk",
+          "owner": "www-data:www-data"
+        },
+        {
+          "path": "/var/lib/nextcloud/config",
+          "what": "config/config.php with dbpassword, instance secret and passwordsalt (NEXTCLOUD_CONFIG_DIR)",
+          "owner": "www-data:www-data"
+        },
+        {
+          "path": "/var/lib/nextcloud/data",
+          "what": "user files, file versions, thumbnails, encryption keys and app data (NC_datadirectory)",
+          "owner": "www-data:www-data"
+        }
+      ],
+      "static_root": "",
+      "build_runtimes": [],
+      "data_disk_size": 50,
+      "system_packages": [
+        "curl",
+        "php-apcu",
+        "php-gd"
+      ],
+      "install_commands": [
+        "curl -fsSL -o /tmp/nextcloud-35.0.3.zip https://download.nextcloud.com/server/releases/nextcloud-35.0.3.zip && unzip -q /tmp/nextcloud-35.0.3.zip 'nextcloud/3rdparty/*' -d /tmp/nc-3rdparty && cp -a /tmp/nc-3rdparty/nextcloud/3rdparty/. 3rdparty/ && rm -rf /tmp/nextcloud-35.0.3.zip /tmp/nc-3rdparty",
+        "composer install --no-dev --optimize-autoloader",
+        "rm -rf \"$COMPOSER_HOME\""
+      ],
+      "migrate_commands": [
+        "if [ ! -f \"$NEXTCLOUD_CONFIG_DIR/config.php\" ]; then runuser -u www-data -- php occ maintenance:install --database pgsql --database-name \"$NC_dbname\" --database-user \"$NC_dbuser\" --database-host \"$NC_dbhost\" --database-pass \"$NC_dbpassword\" --admin-user \"$NC_ADMIN_USER\" --admin-pass \"$NC_ADMIN_PASSWORD\" --data-dir \"$NC_datadirectory\"; fi",
+        "runuser -u www-data -- php occ upgrade",
+        "runuser -u www-data -- php occ db:add-missing-indices",
+        "runuser -u www-data -- php occ db:convert-filecache-bigint --no-interaction",
+        "runuser -u www-data -- php occ app:disable updatenotification",
+        "if [ -n \"$domain\" ]; then runuser -u www-data -- php occ config:system:set trusted_domains 2 --value=\"$domain\"; fi"
+      ]
+    }
+  },
+  "fingerprint": {
+    "files": {
+      ".devcontainer/Dockerfile": "ad71b7a8160fdef11e5f3e125c6404b57300baf3f177ab38c62d7ac3b90876d8",
+      ".devcontainer/Dockerfile.license": "a0bdbe4d5e8c64421052e8d0d0ef80b6afd77948801bfccfbc9cfed3dd136cc2",
+      ".devcontainer/docker-compose.yml": "304f714970ddc21898b8a0d67df4a142c2a796b9426aa14a8fda6ba1e8ca7367",
+      ".github/workflows/ai-policy.yml": "38f2326012f85ac92f458d2306183c3f8b8fd9ca2a091a0bd784a4bbeb6a2e40",
+      ".github/workflows/autocheckers.yml": "1fec39b890fa435574bfa0e595ac2cb8644511eb3177d424f74dd902c7a14486",
+      ".github/workflows/block-merge-eol.yml": "ee7ceec3a7e07b53ecf7b536f6f18f391b5d7dd1f650078408f8dbcf9fbe906f",
+      ".github/workflows/block-merge-freeze.yml": "cb17dc5b62d3ee32bee9998fbeecd43e195697a8f7bd58d1663e3735c4309c38",
+      ".github/workflows/block-outdated-3rdparty.yml": "5636ca5fea5b481a39ddaedfdf4895c6898b1404a41bd786f0061b74090b0a28",
+      ".github/workflows/block-unconventional-commits.yml": "a123a3045de59f81b67e4554b9e463c1dbcd0ec7db745e53ea3cd7790f5b2e39",
+      ".github/workflows/bug-report-labeler.yml": "7b36e7daa5294f21dd5f9d49f8f9f81f873b6d7d2f0e1ffbc7560c4b8149ebf4",
+      ".github/workflows/codeql.yml": "fc608243001dbc2242f17659e4636adb714233c76d1296a72f11142864a88370",
+      ".github/workflows/command-compile.yml": "7d42cd00ae0f13e0050a4c9d4cf73a2baca7cb3e93b5882069260eb2f5233a54",
+      ".github/workflows/command-pull-3rdparty.yml": "153b9658abb1d13d279e649d2ec1e221c74594d7c60fbd5593b68d6ced6c1dec",
+      ".github/workflows/dependabot-approve-merge.yml": "ad01baee0f07958346933d9f67004cf1e3b5c2e0741151d463f8e201a5b86137",
+      ".github/workflows/files-external.yml": "786f63762005e8e9cad4192dd366eacdfe20fb5874e506ba73444d5724c921be",
+      ".github/workflows/fixup.yml": "f37735471ee9d540a0331492d36d8e2b924cac4db94298959156fefefbde3804",
+      ".github/workflows/integration-dav.yml": "8ccf632493bfdb2e177ef0bf9ee71c15a42bd4c1cdd8f3b28b617bb5c75372dd",
+      ".github/workflows/integration-litmus.yml": "fbaf9445e77c84522120c71234bd5196aa964dafa3733b7c6794357b2bd62f3c",
+      ".github/workflows/integration-s3-primary.yml": "0857a78b57584fbe2f8e868592359096e947c22fae128efe31ac4faced75512a",
+      ".github/workflows/integration-sqlite.yml": "c46129606589736f0a4d2619cf46e724a2a87a4c6bd3b08cd7f3be30ca4ab39b",
+      ".github/workflows/lint-eslint.yml": "ab81dd77afa2c5d0cf363c18ab7676001c7be5939f499e6560b71fdd92a13c55",
+      ".github/workflows/lint-php-cs.yml": "96fa7995582223bbdbf34e3b61dd08cfea1ef47b2acbc171271e70aa5e467a0c",
+      ".github/workflows/lint-php.yml": "9680989d938b3fe78004243e06c6c07d55c27bd8164241a296ec3f9261b137a0",
+      ".github/workflows/lint-stylelint.yml": "8ea2fbd77af0b21b3d0c6cf7f2a576a312ed28eeb51986acf5784fa20f31a1ba",
+      ".github/workflows/node-dist-unchanged.yml": "b6cff5320d79eca18a868e041ff3d44f9efcbc9e9f829522644a382b6eb22c62",
+      ".github/workflows/node-test.yml": "40dd5709c65b4ece4413060e34134b6cb2a49f3be8f7f365b03abda5d7d1dfe2",
+      ".github/workflows/npm-audit-fix.yml": "bd0daa708563f2fb23cd1c19ecd2c960536ad2166f410e20b567defcfaa4e659",
+      ".github/workflows/npm-build.yml": "672d7230d228034b4d10602a7e7806880d536b4267da452a03b1e8930f012ee9",
+      ".github/workflows/object-storage.yml": "863b98e540af7445440119f06c75d9b3d559892e69b99c39265e0c288f33075b",
+      ".github/workflows/openapi.yml": "29637b38aa19119010227fe500770ecde74eaa8de9fc27eb02c4fa20ec18103b",
+      ".github/workflows/performance.yml": "e807d23f3d34b4489f8342ff10b26d526173923b6e2aeb7ddcd4a9ba65dea364",
+      ".github/workflows/phpunit-32bits.yml": "6663867e589b5b6e3de11f510d3007769792584c3449210787f0c1a6a114b086",
+      ".github/workflows/phpunit-kvstore.yml": "14b9319fff34cf2d87a9b6bfc52f5aa968bf1b7238a585ae025e8937e814d22a",
+      ".github/workflows/phpunit-mariadb.yml": "97f12ebdc859b06c87c0304c69008b3873b4e579169713b72b8602db8beb23b8",
+      ".github/workflows/phpunit-memcached.yml": "6d777e77d7bcb5d5ec39546a5c6131407bf99ed87cd2a72a6d53271343aa800c",
+      ".github/workflows/phpunit-mysql-sharding.yml": "da89b16de27fca5459db4009e673df2588a510a0270eb83eaa9cbc12646c0451",
+      ".github/workflows/phpunit-mysql.yml": "489ae538522f4a27be9917b810b9e0c2d0b3c25eac7e3466463f07c94ed36350",
+      ".github/workflows/phpunit-nodb.yml": "02d0a052f5c3ad310d6517d887bb898920b8493510cfb5cd21ba415b3359aa51",
+      ".github/workflows/phpunit-object-store-primary.yml": "d00437aeb82dbc67447d7b604ba2fbc46c24bd8684982e7e0023bf8a8533ea68",
+      ".github/workflows/phpunit-oci.yml": "ea569fb11f702a2d68e1c57399b08492ffd184ce6911d47a3f88cc5c632c8e4a",
+      ".github/workflows/phpunit-pgsql.yml": "3c18ae6a1e757fcc744ed0e039e93b5089c739100f4fd56037ddf5fa5fa682d1",
+      ".github/workflows/phpunit-sqlite.yml": "5be73a5fdabcd7187553c40778c06d68d0b805379ea004a4a092069d6174e72a",
+      ".github/workflows/phpunit.yml": "3f97d2697bcf14a3b3ac3b23af724f850dfc4f22382223cce758d27405c01299",
+      ".github/workflows/playwright.yml": "fb5495404c663cdb0d8c37ef1bd33af4302de880440d29380e29d1e6b3e06d21",
+      ".github/workflows/pr-feedback.yml": "e328c1578bbc6b6a49d9d5bf691a87dde1ecee97cbe63e9d6f22710401e1857c",
+      ".github/workflows/rector-apply.yml": "b41a8d5c541d071159535f504829482b2d1dcaf445d921f78b5b90c95edaafdd",
+      ".github/workflows/rector.yml": "6005a3d5db4b698cb23e0a37f4fb10608cc358c97e7649c06ef9dd243e572731",
+      ".github/workflows/reuse.yml": "13133274d505be2d100b27637ccd893a24f9dea82cbf96483a1024138aacf5b3",
+      ".github/workflows/stale.yml": "2ab05876b5ce9314a6944d9ad570e096bf7d577efcaa6fb69638444995a93dc6",
+      ".github/workflows/static-code-analysis.yml": "9aaecb314230d29b1299699c263aa017aeaf2d5b8efe61159d66a720b7a1653e",
+      ".github/workflows/storage.yml": "a66a55b4dadc54df1bb95b7ef63f547f9d50c275b09ebb9c78125686ce983455",
+      ".github/workflows/update-cacert-bundle.yml": "87a80108e4ef9dbbd45be00fcd486cd45ed19005e40fc3fe6f31b92cc2250c87",
+      ".github/workflows/update-code-signing-crl.yml": "0a59bd1b2076a4ea818f05b287cdd975d9a679775bf6ee6be47066ba5544e635",
+      ".github/workflows/update-min-supported-desktop.yml": "27b8045ca61d56f6aec49aeba3a36c527aca5389d989b6cef64f2f5159b31910",
+      ".github/workflows/update-node-dist.yml": "bf5a1bb2a0f351e75e6749739ea383693c4679c35f14aeeaff2caa5daacca60b",
+      ".github/workflows/update-stable-titles.yml": "ec2eca4e9b18114463e07e9b315475f7567c60c637f3095d526c1f9a0e6e87b3",
+      "Makefile": "eba799e20c4427643702bd490dab37a4794a2c96346ce3b0dbbba03f331a45b1",
+      "apps/admin_audit/composer/composer.json": "52c0558f86c52bbf67e8ee41f6eb32ce387a1e270e4a12255ad3e22846b8ccc7",
+      "apps/admin_audit/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/appstore/composer/composer.json": "06bc1e6eaf8ac150a23cf58238aebd7106aa088e0697e96a05e5e4731fbc1ce8",
+      "apps/appstore/composer/composer.lock": "ffa980c4266865eb305595b2a56a8f5ec9af8d56d9f20952103f4afd5b50d9b9",
+      "apps/cloud_federation_api/composer/composer.json": "695a557d0a0523e7f480aac837e4cc2b5cbb2049eac3c3b24772dd508e5dbfd6",
+      "apps/cloud_federation_api/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/comments/composer/composer.json": "89f937127506f78c4bdb7e1226c31c7162159ebc19d8c5840a71a65c3d37905c",
+      "apps/comments/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/contactsinteraction/composer/composer.json": "6e3a6e729d33d75f23648499abd19d66df474aac28ab36fbcc50aa67afbf05f9",
+      "apps/contactsinteraction/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/dashboard/composer/composer.json": "5ff94302d4b5457922ff137c6f9d0f2e1f5795d43802a305ee75a732fff124af",
+      "apps/dashboard/composer/composer.lock": "074747ff01f29c979f6624b4b1153fd9ae80e7fef4e59658b1bbe692ac889127",
+      "apps/dav/composer/composer.json": "a6e73e3d04f26a16baa3c4d2adca228d02670b9e0de774352635e9d959fdfa7d",
+      "apps/dav/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/encryption/composer/composer.json": "4dc91932d8db24bc807ee22e939ff5b029664b49ea8f1619928732f9fde27e8b",
+      "apps/encryption/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/federatedfilesharing/composer/composer.json": "dce56b38b31aed1477850c19ad63f0d84b09b4331cdc8191cb49ab99bf5a953e",
+      "apps/federatedfilesharing/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/federation/composer/composer.json": "34a11ed67f2d7c01aa3c8d5887caffe36f3c6ca2ae9e9ce414bba912bb8ff4c9",
+      "apps/federation/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/files/composer/composer.json": "70d5dae43251d72e4c83b76d28519d12ce701782ecf23c40195e5ead4d3b76b1",
+      "apps/files/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/files_external/composer/composer.json": "fc4ee443c3144567860f086415e8e67b7c880b1e27e60a253073d6869e94b599",
+      "apps/files_external/composer/composer.lock": "074747ff01f29c979f6624b4b1153fd9ae80e7fef4e59658b1bbe692ac889127",
+      "apps/files_reminders/composer/composer.json": "0fdd3e86eb9af36e5f80c5d375b75b45a26b54e683d32e29619261fcca90a9f1",
+      "apps/files_reminders/composer/composer.lock": "074747ff01f29c979f6624b4b1153fd9ae80e7fef4e59658b1bbe692ac889127",
+      "apps/files_sharing/composer/composer.json": "b5e8c5d03132b580ff6c1b5c68915cf9f744e8f28b575da07dfb2e67ed97d4a1",
+      "apps/files_sharing/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/files_trashbin/composer/composer.json": "5a740cf412fc0d4aa07b429c2c9a1bfbe4036505a50c1726a6fef2c284b64ce6",
+      "apps/files_trashbin/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/files_versions/composer/composer.json": "f4111e94eea0f48e8ae6605154dc1cb9e26643ed8b8f8485b4fc128ef96b5473",
+      "apps/files_versions/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/lookup_server_connector/composer/composer.json": "64cdb1d5b5703c5549ac72429d0e4153042f506ffcdeeb8d7b379edbb2fcf93e",
+      "apps/lookup_server_connector/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/oauth2/composer/composer.json": "1245b8adbce92f5596c6aad601aaa5575756af2c096487061ad9c85ef2ef30c1",
+      "apps/oauth2/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/profile/composer/composer.json": "7910ba86b823273551c0d34a52883e3b8b6fc4a428682ec04adf2a7b3bf70c21",
+      "apps/profile/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/provisioning_api/composer/composer.json": "c7fb384802f8d8cd6ea03734abc5070a6bc0d6db876889dde3f628bf5e28ffc2",
+      "apps/provisioning_api/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/settings/composer/composer.json": "85edd191eb6d88a30402f014afdc0836ef35bde2d4afb42ea55409d65ed5e301",
+      "apps/settings/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/sharebymail/composer/composer.json": "c924e0997bc95550c8c59d883a17741a1bf47fdb3745d1ab276f004ea05d9d4a",
+      "apps/sharebymail/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/sharing/composer/composer.json": "87e12821a6a9dc63058844b36f5f5213185744244c4995b3476db7af00384715",
+      "apps/sharing/composer/composer.lock": "ffa980c4266865eb305595b2a56a8f5ec9af8d56d9f20952103f4afd5b50d9b9",
+      "apps/systemtags/composer/composer.json": "70b698e38824d2fd587325dc03ad86a0ea509a648deaf9e40905d69742541b6d",
+      "apps/systemtags/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/testing/composer/composer.json": "e3e3a0c1f0f767fea9cde5037d9b3d98fcccd65558cd2499b389e149852a3a3c",
+      "apps/testing/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/theming/composer/composer.json": "079a1fcb063b9eac933e5a407a2a5c7410e3243daf062bf439954d6830a5c563",
+      "apps/theming/composer/composer.lock": "074747ff01f29c979f6624b4b1153fd9ae80e7fef4e59658b1bbe692ac889127",
+      "apps/twofactor_backupcodes/composer/composer.json": "30c0d0ade3953b2ba4b6856276b1313f5338f3d2ec46072795313aeadb64fcb0",
+      "apps/twofactor_backupcodes/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/updatenotification/composer/composer.json": "db9ee8fff06326d774dca92f1efeda45fa8458826a6df10dcf3d2d5e041547ea",
+      "apps/updatenotification/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/user_ldap/composer/composer.json": "5522b178d81205fde4ce1de2addb455ad33a1d4930b07be7c48328fbf2803da9",
+      "apps/user_ldap/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/user_status/composer/composer.json": "69f584d2e932d0dd77bdcc533d2c7782707d98b74e8be9ae3f519d1261a7ef97",
+      "apps/user_status/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/weather_status/composer/composer.json": "c1f29e1fa28a3b854d2b271d855b9027b154f953d6c258c51a11750a5b8bae87",
+      "apps/weather_status/composer/composer.lock": "074747ff01f29c979f6624b4b1153fd9ae80e7fef4e59658b1bbe692ac889127",
+      "apps/webhook_listeners/composer/composer.json": "2455a06f47024e06d595637ac72086cb1973cd59badcd137e70fbd3eb876731d",
+      "apps/webhook_listeners/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "apps/workflowengine/composer/composer.json": "f965137f42615fdbc21e8655f6785fef0d5dcbd3d5ed7a3712d50960267003ee",
+      "apps/workflowengine/composer/composer.lock": "cab32087152df0e0607dc3e33560f8a3dce398c192dbffde6d001132f0781d33",
+      "composer.json": "a6ece86a059637305260c10381d73328d11b230974f3628ed8c5072900c3617a",
+      "composer.lock": "3f641a632d781252b003dd29fc8485574a9077f56f5b40ff56a880f6e98f30f4",
+      "package-lock.json": "78d7740be8fe567bbd51380ba23361c25fb7ff144c3e91abfc6c313bd59d3944",
+      "package.json": "14531adc7f285a84c390221ae029f8ed923d343416406a8be244e83cbb98def6",
+      "vendor-bin/behat/composer.json": "5c208e4a595579d20b83f5d348edb56f9ad683b61815c85c2a5b7ff996082a07",
+      "vendor-bin/behat/composer.lock": "07aeb393c756002cbf25faf070f72da985cb59e76e65e0be5cadee6f53f21a37",
+      "vendor-bin/cs-fixer/composer.json": "a07a07272ba270736efd4118092c382dd101a8546dccdf5a213264aa188e231d",
+      "vendor-bin/cs-fixer/composer.lock": "6d7115005fcc4aabd26954dd6f922fc6059f729c73c1d376cab5c25d21785d76",
+      "vendor-bin/openapi-extractor/composer.json": "57cad708d059f435b312ad2249d7df89abd5d947fc611f6364ddd00a2ed91c77",
+      "vendor-bin/openapi-extractor/composer.lock": "44bd4c598195f49733db99bdb40504849232f05b2fcebdecb109dbdf813cd0a5",
+      "vendor-bin/phpunit/composer.json": "05e9626b0ae959370c3156e35909ae51ddeeea6adb4da9d9180e8635c947183c",
+      "vendor-bin/phpunit/composer.lock": "60aa67762097364bbc634f5584e95e4f94713af24c5230947ee664c7bc5630f7",
+      "vendor-bin/psalm/composer.json": "4d517587c3b649cb3ef762372c7f68e42b065b0390fa7a659471d407fb9a2160",
+      "vendor-bin/psalm/composer.lock": "146cb3d2b7685c32f26dd75b15527c7d6779292ad80f69196cef52d102274db4",
+      "vendor-bin/rector/composer.json": "96d6462fec834b8867b63ac6dcd346522aef617005dbfb750e19887917d63733",
+      "vendor-bin/rector/composer.lock": "8d681e8ee018178f3c56e000baa60a2a84b2c6a70b18277ff5b2109b60e11f61"
+    },
+    "settings": [
+      "BANDWIDTH",
+      "BRANCH",
+      "CI",
+      "CODESPACE_NAME",
+      "CONCURRENCY",
+      "CONFIG_DIR",
+      "DB_ROOT_PASSWORD",
+      "DB_ROOT_USER",
+      "FRANKENPHP_WORKER",
+      "GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN",
+      "HOME",
+      "HTTPS",
+      "HTTP_AUTHORIZATION",
+      "HTTP_XAUTHORIZATION",
+      "HTTP_X_REQUESTED_WITH",
+      "KB",
+      "LD_LIBRARY_PATH",
+      "LOCAL_FOLDER",
+      "MAX_REQUESTS",
+      "MB",
+      "NC_PASS",
+      "NEXTCLOUD_CONFIG_DIR",
+      "NEXTCLOUD_PORT",
+      "NLS_LANG",
+      "NOTIFY_PASSWORD",
+      "NOTIFY_USER",
+      "NO_PROXY",
+      "OBJECT_STORE",
+      "OBJECT_STORE_HOST",
+      "OBJECT_STORE_KEY",
+      "OBJECT_STORE_SECRET",
+      "OC_PASS",
+      "ORACLE_HOME",
+      "ORACLE_SID",
+      "PATH",
+      "PHP_AUTH_PW",
+      "PHP_AUTH_USER",
+      "PLAYWRIGHT_SETUP",
+      "REMOTE_ADDR",
+      "REQUEST_METHOD",
+      "REQUEST_TIME_FLOAT",
+      "REQUEST_URI",
+      "SCRIPT_FILENAME",
+      "SCRIPT_NAME",
+      "SHARDING",
+      "TEMP",
+      "TEST_DONT_LOAD_APPS",
+      "TEST_LOG_HTTP",
+      "TMP",
+      "TMPDIR",
+      "UNIQUE_ID",
+      "argv",
+      "front_controller_active",
+      "modHeadersAvailable"
+    ],
+    "settings_classes": []
+  },
+  "source": {
+    "url": "https://github.com/nextcloud/server/archive/refs/tags/v35.0.3.tar.gz",
+    "ref": ""
+  }
+}

@@ -1,0 +1,256 @@
+name: nextcloud
+tags:
+- user
+description: Self-hosted platform to store, sync and share files, contacts and calendars via web UI, WebDAV/CalDAV/CardDAV and OCS APIs.
+schema_version: 1
+version: "{{ version }}"
+api_version: v1
+requirements:
+  core:
+    from_version: 0.0.0
+  dbaas:
+    from_version: 2.2.4
+imports:
+  var_default_cores:
+    element: $core
+    kind: resource
+    link: $core.vs.variables.$default_cores
+  var_default_ram:
+    element: $core
+    kind: resource
+    link: $core.vs.variables.$default_ram
+  pg18:
+    element: $dbaas
+    kind: resource
+    link: $dbaas.types.postgres.versions.$pg18
+  core_lb:
+    element: $core
+    kind: resource
+    link: $core.network.lb.$core_lb
+resources:
+  $core.compute.nodes:
+    nextcloud_node:
+      name: nextcloud
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      cores: $nextcloud.imports.$var_default_cores:value
+      ram: $nextcloud.imports.$var_default_ram:value
+      disk_spec:
+        kind: disks
+        disks:
+        - size: 10
+          image: "{{ images.nextcloud }}"
+          label: root
+        - size: $core.vs.variables.$nextcloud_data_disk_size:value
+          label: data
+  $core.vs.variables:
+    nextcloud_realm_ingress_ipv4:
+      name: nextcloud_realm_ingress_ipv4
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+    nextcloud_realm_public_scheme:
+      name: nextcloud_realm_public_scheme
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+    nextcloud_data_disk_size:
+      name: nextcloud_data_disk_size
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+  $core.vs.values:
+    nextcloud_realm_ingress_ipv4:
+      name: nextcloud_realm_ingress_ipv4
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$nextcloud_realm_ingress_ipv4:uuid
+      value: 10.20.0.2
+    nextcloud_realm_public_scheme:
+      name: nextcloud_realm_public_scheme
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$nextcloud_realm_public_scheme:uuid
+      value: https
+    nextcloud_data_disk_size:
+      name: nextcloud data disk size
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      value: 50
+      variable: $core.vs.variables.$nextcloud_data_disk_size:uuid
+  $core.config.configs:
+    nextcloud_env:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      path: /etc/nextcloud/nextcloud.env
+      target:
+        kind: node
+        node: $core.compute.nodes.$nextcloud_node:uuid
+      on_change:
+        kind: shell
+        command: systemctl restart 'exordos_srv_nextcloud-*'
+      body:
+        kind: text
+        content: |
+          f"
+          # External domain users reach this instance on; when set it is added to trusted_domains at first boot. The realm's own address is published separately.
+          # domain: the deployer's own domain - none yet; the address the realm publishes the application at is EXORDOS_PUBLIC_URL.
+          # Database backend: pgsql, mysql or sqlite.
+          NC_dbtype=pgsql
+          # Log level: 0 debug, 1 info, 2 warning, 3 error, 4 fatal.
+          NC_loglevel=2
+          # Initial admin user name, used only by the first-boot occ maintenance:install.
+          NC_ADMIN_USER=admin
+          # Data directory: user files, versions, thumbnails, encryption keys and app data.
+          NC_datadirectory=/var/lib/nextcloud/data
+          # Protocol the realm's load balancer terminates TLS with, so generated URLs match the public scheme.
+          NC_overwriteprotocol='{$core.vs.variables.$nextcloud_realm_public_scheme:value}'
+          # Directory holding config/config.php (read by lib/OC.php); kept on the data disk so it survives element updates.
+          NEXTCLOUD_CONFIG_DIR=/var/lib/nextcloud/config
+          # Background jobs mode; cron matches the cron service running php -f cron.php.
+          NC_backgroundjobs_mode=cron
+          # Switched off (the plan's dependencies): Redis / Memcached distributed cache and locking.
+          # NC_memcached_servers: left unset - off without it.
+          # Switched off (the plan's dependencies): Outbound SMTP mail.
+          # NC_mail_smtpmode: left unset - off without it.
+          # Switched off (the plan's dependencies): S3-compatible object storage - nothing is configured by default (files_external is set per-admin in the UI).
+          # Switched off (the plan's dependencies): LDAP user backend - user_ldap ships disabled and is not enabled.
+          # Switched off (the plan's dependencies): Nextcloud lookup server (federated share lookup at https://lookup.nextcloud.com).
+          NC_lookup_server=''
+          # Switched off (the plan's dependencies): Nextcloud app store catalog (apps.nextcloud.com).
+          NC_appstoreenabled=0
+          # Switched off (the plan's dependencies): Update check (updates.nextcloud.com) - updatenotification is disabled in bootstrap.sh (occ app:disable updatenotification).
+          NC_dbhost='{$dbaas.types.postgres.instances.$nextcloud_postgres:join(ipsv4)}'
+          NC_dbname='{$dbaas.types.postgres.instances.$nextcloud_postgres.databases.$nextcloud_postgres_db:name}'
+          NC_dbuser='{$dbaas.types.postgres.instances.$nextcloud_postgres.users.$nextcloud_postgres_user:name}'
+          NC_dbpassword='{$core.secret.passwords.$nextcloud_postgres_password:value}'
+          NC_ADMIN_PASSWORD='{$core.secret.passwords.$nextcloud_secret_nc_admin_password:value}'
+          # The address users open the application at, as the realm publishes it: its base URL, allowed hosts and origins.
+          EXORDOS_PUBLIC_URL='{$core.vs.variables.$nextcloud_realm_public_scheme:value}://{$core.dns.domains.records.$nextcloud_dns:full_name}'
+          "
+  $core.em.services:
+    nextcloud_php_fpm:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: nextcloud-php-fpm
+      path: /opt/nextcloud/exordos/images/run.sh . php-fpm -F -y /etc/exordos-php/php-fpm.conf
+      user: root
+      target:
+        kind: node
+        node: $core.compute.nodes.$nextcloud_node:uuid
+      service_type:
+        kind: simple
+        count: 1
+      target_status: enabled
+    nextcloud_nginx:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: nextcloud-nginx
+      path: /opt/nextcloud/exordos/images/run.sh . nginx -c /etc/exordos-php/nginx.conf
+      user: root
+      target:
+        kind: node
+        node: $core.compute.nodes.$nextcloud_node:uuid
+      service_type:
+        kind: simple
+        count: 1
+      target_status: enabled
+    nextcloud_cron:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: nextcloud-cron
+      path: /opt/nextcloud/exordos/images/run.sh . /opt/nextcloud/exordos/images/cron.sh
+      user: root
+      target:
+        kind: node
+        node: $core.compute.nodes.$nextcloud_node:uuid
+      service_type:
+        kind: simple
+        count: 1
+      target_status: enabled
+  $nextcloud.imports.$core_lb.backend_pools:
+    nextcloud_ui_pool:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $nextcloud.imports.$core_lb:uuid
+      endpoints:
+      - kind: host
+        host: $core.compute.nodes.$nextcloud_node:default_network:ipv4
+        port: 8080
+        weight: 1
+  $core.dns.domains.records:
+    nextcloud_dns:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      domain: b8617d7e-7ad0-4bd3-9cf4-4ee2b7a886b8
+      type: A
+      record:
+        kind: A
+        name: nextcloud
+        address: $core.vs.variables.$nextcloud_realm_ingress_ipv4:value
+  $nextcloud.imports.$core_lb.vhosts:
+    nextcloud_http:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $nextcloud.imports.$core_lb:uuid
+      domains:
+      - $core.dns.domains.records.$nextcloud_dns:full_name
+      protocol: http
+      port: 80
+  $core.network.lb.$core_lb.vhosts.$nextcloud_http.routes:
+    nextcloud_ui_route:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $core.network.lb.$core_lb.vhosts.$nextcloud_http:uuid
+      condition:
+        kind: prefix
+        value: /
+        allowed_ips:
+        - 0.0.0.0/0
+        actions:
+        - kind: backend
+          pool: $core.network.lb.$core_lb.backend_pools.$nextcloud_ui_pool:uuid
+          protocol:
+            kind: http
+        modifiers:
+        - kind: auto_header
+          headers:
+          - Host
+          - X-Forwarded-For
+          - X-Forwarded-Port
+          - X-Forwarded-Proto
+          - X-Forwarded-Prefix
+  $core.secret.passwords:
+    nextcloud_postgres_password:
+      name: nextcloud_postgres_password
+      description: nextcloud database password
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+    nextcloud_secret_nc_admin_password:
+      name: nextcloud_secret_nc_admin_password
+      description: nextcloud NC_ADMIN_PASSWORD
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+  $dbaas.types.postgres.instances:
+    nextcloud_postgres:
+      name: nextcloud-postgres
+      nodes_number: 1
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      cpu: 1
+      ram: 1024
+      disk_size: 15
+      version: $nextcloud.imports.$pg18:uuid
+  $dbaas.types.postgres.instances.$nextcloud_postgres.users:
+    nextcloud_postgres_user:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: nextcloud_postgres_user
+      password: $core.secret.passwords.$nextcloud_postgres_password:value
+      instance: $dbaas.types.postgres.instances.$nextcloud_postgres:uuid
+  $dbaas.types.postgres.instances.$nextcloud_postgres.databases:
+    nextcloud_postgres_db:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: nextcloud_postgres_db
+      owner: $dbaas.types.postgres.instances.$nextcloud_postgres.users.$nextcloud_postgres_user:uuid
+      instance: $dbaas.types.postgres.instances.$nextcloud_postgres:uuid
+exports:
+  var_nextcloud_realm_ingress_ipv4:
+    link: $core.vs.variables.$nextcloud_realm_ingress_ipv4
+  var_nextcloud_realm_public_scheme:
+    link: $core.vs.variables.$nextcloud_realm_public_scheme
+  elementizer_publication_pool_nextcloud_ui_pool:
+    link: $core.network.lb.$core_lb.backend_pools.$nextcloud_ui_pool

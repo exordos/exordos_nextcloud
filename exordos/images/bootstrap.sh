@@ -55,18 +55,27 @@ chown -R www-data:www-data /var/lib/nextcloud/config
 mkdir -p /var/lib/nextcloud/data
 chown -R www-data:www-data /var/lib/nextcloud/data
 
-# The platform writes the env file (the config resource in the manifest);
-# wait for it before doing anything that reads the settings.
-while [ ! -s "$ENV_FILE" ]; do sleep 1; done
-set -a
-. "$ENV_FILE"
-set +a
+# The settings and install command contain credentials. The bootstrap
+# library enables tracing, so turn it off before reading the environment.
+set +x
 
 # Wait for the database to accept connections before the first install.
 # maintenance:install writes config.php before it touches the database, so
 # running it while the database is still down would leave a config.php that
 # makes the guard below skip the install on the next attempt.
 db_ready() {
+    # Config is rendered asynchronously and may initially have an empty
+    # database host. Reload on every attempt instead of keeping that snapshot.
+    [ -s "$ENV_FILE" ] || return 1
+    unset NC_dbhost NC_dbname NC_dbuser NC_dbpassword
+    set -a
+    . "$ENV_FILE"
+    set +a
+    if [ -z "${NC_dbhost:-}" ] || [ -z "${NC_dbname:-}" ] ||
+       [ -z "${NC_dbuser:-}" ] || [ -z "${NC_dbpassword:-}" ]; then
+        echo "bootstrap.sh: waiting for complete database settings" >&2
+        return 1
+    fi
     runuser -u www-data -- php -r '
         try {
             new PDO(

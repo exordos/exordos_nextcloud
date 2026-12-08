@@ -89,10 +89,11 @@ db_ready() {
         }
     '
 }
-attempt=1
+# The database is provisioned asynchronously and can appear long after
+# this node boots, so wait for it without a time limit: giving up would
+# block the services for good (run.sh refuses to start them after a
+# failed bootstrap, and the platform never re-runs this script).
 until db_ready; do
-    [ "$attempt" -lt 60 ] || exit 1
-    attempt=$((attempt + 1))
     sleep 5
 done
 

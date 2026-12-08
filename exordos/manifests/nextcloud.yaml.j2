@@ -7,7 +7,9 @@ version: "{{ version }}"
 api_version: v1
 requirements:
   core:
-    from_version: 0.0.0
+    from_version: "0.6.8"
+  ecosystem_realm:
+    from_version: "0.6.8"
   dbaas:
     from_version: 2.2.4
 imports:
@@ -27,6 +29,10 @@ imports:
     element: $core
     kind: resource
     link: $core.network.lb.$core_lb
+  var_realm_ingress_ipv4:
+    element: $ecosystem_realm
+    kind: resource
+    link: $core.vs.variables.$realm_ingress_ipv4
 resources:
   $core.compute.nodes:
     nextcloud_node:
@@ -43,6 +49,13 @@ resources:
         - size: $core.vs.variables.$nextcloud_data_disk_size:value
           label: data
   $core.vs.variables:
+    nextcloud_realm_public_record:
+      name: nextcloud_realm_public_record
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+      tags: [user]
     nextcloud_realm_ingress_ipv4:
       name: nextcloud_realm_ingress_ipv4
       project_id: 12345678-c625-4fee-81d5-f691897b8142
@@ -62,11 +75,16 @@ resources:
         kind: selector
         selector_strategy: latest
   $core.vs.values:
+    nextcloud_realm_public_record:
+      name: nextcloud_realm_public_record
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$nextcloud_realm_public_record:uuid
+      value: nextcloud
     nextcloud_realm_ingress_ipv4:
       name: nextcloud_realm_ingress_ipv4
       project_id: 12345678-c625-4fee-81d5-f691897b8142
       variable: $core.vs.variables.$nextcloud_realm_ingress_ipv4:uuid
-      value: 10.20.0.2
+      value: $nextcloud.imports.$var_realm_ingress_ipv4:value
     nextcloud_realm_public_scheme:
       name: nextcloud_realm_public_scheme
       project_id: 12345678-c625-4fee-81d5-f691897b8142
@@ -179,7 +197,7 @@ resources:
       type: A
       record:
         kind: A
-        name: nextcloud
+        name: $core.vs.variables.$nextcloud_realm_public_record:value
         address: $core.vs.variables.$nextcloud_realm_ingress_ipv4:value
   $nextcloud.imports.$core_lb.vhosts:
     nextcloud_http:
@@ -248,6 +266,8 @@ resources:
       owner: $dbaas.types.postgres.instances.$nextcloud_postgres.users.$nextcloud_postgres_user:uuid
       instance: $dbaas.types.postgres.instances.$nextcloud_postgres:uuid
 exports:
+  var_nextcloud_realm_public_record:
+    link: $core.vs.variables.$nextcloud_realm_public_record
   var_nextcloud_realm_ingress_ipv4:
     link: $core.vs.variables.$nextcloud_realm_ingress_ipv4
   var_nextcloud_realm_public_scheme:
